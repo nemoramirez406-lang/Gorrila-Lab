@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Gorilla Lab Sandbox</title>
+<meta name="claude:search" content="A Gorilla Tag meets Bonelab physics sandbox playable in a VR headset (WebXR) or on desktop. Swing your arms to climb and move, press buttons to switch between normal and monster mode, spawn talking bots, then grab them and rip off heads or limbs with blood. Low-poly arena, ragdoll-style fun.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#dfe6ee;--panel:rgba(255,255,255,.92);--ink:#111;--acc:#d62828;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b0e14;--panel:rgba(16,18,26,.92);--ink:#f2f2f2}}
+:root[data-theme="dark"]{--bg:#0b0e14;--panel:rgba(16,18,26,.92);--ink:#f2f2f2}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+canvas{display:block}
+#ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);z-index:5;padding:16px}
+.card{background:var(--panel);color:var(--ink);max-width:460px;padding:22px 24px;border-radius:14px;line-height:1.5;font-size:15px}
+h1{margin:0 0 8px;font-size:24px}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 18px;margin:8px 8px 0 0;background:var(--acc);color:#fff;cursor:pointer}
+#vr{display:none;background:#2563eb}
+#hud{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));color:#fff;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none;z-index:3}
+#red{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(transparent 40%,#a00 100%);z-index:2}
+kbd{background:rgba(128,128,128,.3);padding:1px 6px;border-radius:4px}
+</style></head><body>
+<div id="red"></div><div id="hud">Mode: <span id="mode">NORMAL</span></div>
+<div id="ov"><div class="card">
+<h1>Gorilla Lab Sandbox</h1>
+<div>Walk up to the pedestals. Press <b>Normal</b>, <b>Become Monster</b>, or <b>Spawn Bot</b>. Bots walk and talk. Grab one and pull its head or limbs off, or grab the body with both hands and pull them apart to tear it to pieces. 18+ gore.</div>
+<p><b>VR:</b> swing your arms against the ground and walls to move. Touch buttons with a hand. Trigger or grip to grab, then pull to rip.<br>
+<b>Desktop:</b> <kbd>WASD</kbd> move, <kbd>Space</kbd> jump, mouse look (hold right mouse if the pointer does not lock), click a button or press <kbd>E</kbd>, hold left click near a bot to grab, then pull the mouse back. Grab the body and pull far to tear it apart.</p>
+<button id="play">Play on desktop</button><button id="vr">Enter VR</button>
+<div id="msg" style="margin-top:8px;font-size:13px;opacity:.8"></div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,$=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
+const R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);R.xr.enabled=true;document.body.appendChild(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0x87b8e8);S.fog=new T.Fog(0x87b8e8,25,75);
+const cam=new T.PerspectiveCamera(70,innerWidth/innerHeight,.05,200),rig=new T.Group();rig.add(cam);S.add(rig);cam.position.y=1.6;
+S.add(new T.HemisphereLight(0xffffff,0x446644,.9));const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(5,10,5);S.add(sun);
+addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+// ground
+const gc=document.createElement('canvas');gc.width=gc.height=128;let g=gc.getContext('2d');g.fillStyle='#6a9a55';g.fillRect(0,0,128,128);g.strokeStyle='#58853f';g.lineWidth=3;g.strokeRect(0,0,128,128);
+const gt=new T.CanvasTexture(gc);gt.wrapS=gt.wrapT=T.RepeatWrapping;gt.repeat.set(30,30);
+const gr=new T.Mesh(new T.PlaneGeometry(60,60),new T.MeshLambertMaterial({map:gt}));gr.rotation.x=-Math.PI/2;S.add(gr);
+const cols=[];
+function box(x,y,z,w,h,d,c){const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshLambertMaterial({color:c}));m.position.set(x,y+h/2,z);S.add(m);cols.push({b:new T.Box3().setFromObject(m)});return m}
+box(-8,0,-10,.9,4,.9,0xb5651d);box(10,0,-8,.9,3,.9,0xb5651d);box(-14,0,-4,.9,5,.9,0xb5651d);
+box(5,0,-14,7,1,6,0x8d99ae);box(5,1,-16,3,1,2,0x8d99ae);box(-6,0,-18,12,2,.7,0x6d6875);
+box(14,0,4,2,1,2,0xe9c46a);box(16,0,4,2,2,2,0xe9c46a);box(18,0,4,2,3,2,0xe9c46a);box(-12,0,8,3,1.2,3,0xf4a261);box(0,0,10,1,.6,6,0x9d4edd);
+function label(t,sc,col){const c=document.createElement('canvas');c.width=1024;c.height=160;const x=c.getContext('2d');x.font='bold 70px sans-serif';x.textAlign='center';x.lineWidth=10;x.strokeStyle='#000';x.fillStyle=col||'#fff';x.strokeText(t,512,100);x.fillText(t,512,100);
+const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true}));s.scale.set(sc,sc*.156,1);return s}
+// buttons
+const btns=[];
+[['NORMAL',0x2ecc71,-1.3,'normal'],['BECOME MONSTER',0xe74c3c,0,'monster'],['SPAWN BOT',0x3498db,1.3,'spawn']].forEach(([t,c,x,k])=>{
+ box(x,0,-3,.5,.9,.5,0x555566);
+ const b=new T.Mesh(new T.CylinderGeometry(.16,.16,.08,20),new T.MeshLambertMaterial({color:c,emissive:c,emissiveIntensity:.35}));b.position.set(x,.94,-3);S.add(b);
+ const l=label(t,1.3);l.position.set(x,1.4,-3);S.add(l);btns.push({m:b,k,cd:0,y:.94,p:new T.Vector3(x,.96,-3)})});
+const sg=label('Grip/trigger to grab. Both hands on the body, pull apart!',3.6,'#ffe66d');sg.position.set(0,2.3,-3);S.add(sg);
+// blood
+const NP=1000,bp=new Float32Array(NP*3).fill(-100),bv=new Float32Array(NP*3),bl=new Float32Array(NP);let bi=0;
+const bg=new T.BufferGeometry();bg.setAttribute('position',new T.BufferAttribute(bp,3));
+const pts=new T.Points(bg,new T.PointsMaterial({color:0xaa0008,size:.06}));pts.frustumCulled=false;S.add(pts);
+const decs=[],dm=new T.MeshBasicMaterial({color:0x7a0509,polygonOffset:true,polygonOffsetFactor:-2});let di=0;
+for(let i=0;i<150;i++){const d=new T.Mesh(new T.CircleGeometry(1,10),dm);d.rotation.x=-Math.PI/2;d.visible=false;S.add(d);decs.push(d)}
+function decal(x,z){const d=decs[di++%150];d.visible=true;d.position.set(x,.01+(di%7)*.0005,z);d.scale.setScalar(rnd(.05,.25))}
+function blood(p,n,sp){for(let k=0;k<n;k++){const i=bi++%NP;bp[i*3]=p.x;bp[i*3+1]=p.y;bp[i*3+2]=p.z;bv[i*3]=rnd(-.5,.5)*sp;bv[i*3+1]=rnd(0,1)*sp;bv[i*3+2]=rnd(-.5,.5)*sp;bl[i]=rnd(1,2.5)}}
+function bloodUpdate(dt){for(let i=0;i<NP;i++){if(bl[i]<=0)continue;bv[i*3+1]-=9.8*dt;bp[i*3]+=bv[i*3]*dt;bp[i*3+1]+=bv[i*3+1]*dt;bp[i*3+2]+=bv[i*3+2]*dt;bl[i]-=dt;
+ if(bp[i*3+1]<.01){if(Math.random()<.3)decal(bp[i*3],bp[i*3+2]);bl[i]=0;bp[i*3+1]=-100}else if(bl[i]<=0)bp[i*3+1]=-100}bg.attributes.position.needsUpdate=true}
+// bots
+let bots=[],parts=[],monster=false;const tmp=new T.Vector3(),redM=new T.MeshLambertMaterial({color:0xaa0010});
+const LINES=['Hello there!','Nice sandbox, huh?','Wanna play tag?','I love bananas.','Don’t grab me!','Is that a monster?','Beautiful day.','Hey, watch the hands!'],OW=['Ow!','My body!','Why?!','That hurt!','Help me!'];
+const DEF=[['head',()=>new T.SphereGeometry(.17,16,12),0,1.6,1,.17],['torso',()=>new T.BoxGeometry(.42,.6,.24),0,1.1,0,.3],['armL',()=>new T.BoxGeometry(.11,.55,.11),-.3,1.1,1,.12],['armR',()=>new T.BoxGeometry(.11,.55,.11),.3,1.1,1,.12],['legL',()=>new T.BoxGeometry(.14,.6,.14),-.1,.4,1,.12],['legR',()=>new T.BoxGeometry(.14,.6,.14),.1,.4,1,.12]];
+function sock(p,o){const b=p.bot,c=Math.cos(b.yaw),s=Math.sin(b.yaw);return o.set(b.pos.x+p.off.x*c+p.off.z*s,b.pos.y+p.off.y,b.pos.z-p.off.x*s+p.off.z*c)}
+function say(b,t){if(b.dead)return;b.say=3;const x=b.cv.getContext('2d');x.clearRect(0,0,512,96);x.fillStyle='rgba(255,255,255,.93)';x.fillRect(8,8,496,64);x.fillStyle='#111';x.font='bold 34px sans-serif';x.textAlign='center';x.fillText(t,256,54);b.tex.needsUpdate=true;b.bs.visible=true;
+ try{if(window.speechSynthesis&&!speechSynthesis.speaking){const u=new SpeechSynthesisUtterance(t);u.pitch=b.pitch;u.volume=.8;speechSynthesis.speak(u)}}catch(e){}}
+function mkBot(pos,yaw){
+ const b={pos:pos.clone(),yaw,t:0,say:0,wait:0,cry:0,die:0,dead:false,swing:0,pitch:rnd(.6,1.8),parts:[],stumps:[],tg:pos.clone()};
+ const skin=new T.Color().setHSL(Math.random(),.5,.55);
+ for(const [n,geo,x,y,rip,r] of DEF){const m=new T.Mesh(geo(),new T.MeshLambertMaterial({color:n==='torso'?new T.Color().setHSL(Math.random(),.6,.45):skin}));S.add(m);
+  const p={n,mesh:m,off:new T.Vector3(x,y,0),att:true,vel:new T.Vector3(),spin:new T.Vector3(),held:null,bot:b,rip,r,bleed:0};b.parts.push(p);parts.push(p)}
+ b.cv=document.createElement('canvas');b.cv.width=512;b.cv.height=96;b.tex=new T.CanvasTexture(b.cv);b.bs=new T.Sprite(new T.SpriteMaterial({map:b.tex,transparent:true}));b.bs.scale.set(1.6,.3,1);b.bs.visible=false;S.add(b.bs);
+ bots.push(b);return b}
+function rmBot(b){for(const p of b.parts)S.remove(p.mesh);parts=parts.filter(p=>p.bot!==b);b.stumps.forEach(s=>S.remove(s.mesh));S.remove(b.bs);bots=bots.filter(x=>x!==b)}
+function detach(p){const b=p.bot;sock(p,tmp);p.att=false;p.bleed=2.5;p.vel.set(rnd(-1,1),1.5,rnd(-1,1));p.spin.set(rnd(-5,5),rnd(-5,5),rnd(-5,5));
+ if(p.rip&&!b.dead){const o=p.off.clone();o.y+=p.n==='head'?-.2:p.n[0]==='a'?.27:.3;const m=new T.Mesh(new T.SphereGeometry(.075,10,8),redM);S.add(m);b.stumps.push({off:o,mesh:m,bot:b})}
+ blood(tmp,p.n==='head'?170:100,p.n==='head'?6:4.5);
+ if(!b.dead){say(b,pick(OW));if(p.n==='head'&&!b.die)b.die=1.2}}
+function kill(b){b.dead=true;b.bs.visible=false;b.stumps.forEach(s=>S.remove(s.mesh));b.stumps=[];for(const p of b.parts)if(p.att)detach(p)}
+function tear(b,tp){const c=tp.mesh.position.clone();b.dead=true;b.bs.visible=false;b.stumps.forEach(s=>S.remove(s.mesh));b.stumps=[];
+ for(const h of hands.concat([dh]))if(h.held===tp)h.held=null;tp.held=null;
+ const col=tp.mesh.material.color.clone();S.remove(tp.mesh);parts=parts.filter(p=>p!==tp);b.parts=b.parts.filter(p=>p!==tp);
+ for(const p of b.parts.slice())if(p.att)detach(p);
+ const add=(geo,mat,off,v,r)=>{const m=new T.Mesh(geo,mat);m.position.copy(c).add(off);S.add(m);const p={n:'chunk',mesh:m,off:new T.Vector3(),att:false,vel:v,spin:new T.Vector3(rnd(-6,6),rnd(-6,6),rnd(-6,6)),held:null,bot:b,rip:0,r,bleed:3};parts.push(p);b.parts.push(p)};
+ for(const sx of[-1,1])add(new T.BoxGeometry(.2,.6,.24),new T.MeshLambertMaterial({color:col}),new T.Vector3(sx*.11,0,0),new T.Vector3(sx*3,2.5,rnd(-1,1)),.12);
+ for(let i=0;i<7;i++)add(new T.SphereGeometry(rnd(.04,.08),8,6),redM,new T.Vector3(rnd(-.1,.1),rnd(-.2,.2),0),new T.Vector3(rnd(-3,3),rnd(1,4),rnd(-3,3)),.06);
+ blood(c,350,7)}
+function botAI(b,dt){
+ if(b.dead)return;b.t+=dt;b.say-=dt;b.cry-=dt;if(b.say<0)b.bs.visible=false;
+ const tq=b.parts.find(p=>p.n==='torso');if(tq&&tq.held){b.swing=0;if(b.cry<=0){say(b,'Let go of me!');b.cry=4}b.bs.position.set(b.pos.x,2.1,b.pos.z);return}
+ if(b.die>0){b.die-=dt;if(b.die<=0){kill(b);return}}
+ const legs=b.parts.filter(p=>p.att&&p.n[0]==='l'&&p.n[1]==='e'&&p.n[2]==='g').length;let sp=0;
+ const dx=rig.position.x-b.pos.x,dz=rig.position.z-b.pos.z,d=Math.hypot(dx,dz);
+ if(monster&&d<6&&legs){b.yaw=Math.atan2(-dx,-dz);sp=legs>1?2.8:1.4;if(b.cry<=0){say(b,'Run away!');b.cry=5}}
+ else{b.wait-=dt;if(b.wait<=0){b.tg.set(rnd(-20,20),0,rnd(-20,20));b.wait=rnd(4,9);if(Math.random()<.6)say(b,pick(LINES))}
+  const tx=b.tg.x-b.pos.x,tz=b.tg.z-b.pos.z;if(Math.hypot(tx,tz)>.4&&legs){b.yaw=Math.atan2(tx,tz);sp=legs>1?1.2:.6}}
+ b.pos.x=Math.max(-27,Math.min(27,b.pos.x+Math.sin(b.yaw)*sp*dt));b.pos.z=Math.max(-27,Math.min(27,b.pos.z+Math.cos(b.yaw)*sp*dt));
+ b.swing=sp?Math.sin(b.t*7)*.5:0;b.bs.position.set(b.pos.x,2.1,b.pos.z)}
+function partUpdate(p,dt){
+ if(p.held)return;const m=p.mesh;
+ if(p.att){sock(p,tmp);m.position.copy(tmp);const sw=(p.n==='legL'||p.n==='armR')?p.bot.swing:(p.n==='torso'||p.n==='head')?0:-p.bot.swing;m.rotation.set(sw,p.bot.yaw,0);return}
+ p.vel.y-=9.8*dt;m.position.addScaledVector(p.vel,dt);
+ if(m.position.y<p.r){m.position.y=p.r;p.vel.y*=-.3;p.vel.x*=.85;p.vel.z*=.85;p.spin.multiplyScalar(.9)}
+ m.rotation.x+=p.spin.x*dt;m.rotation.y+=p.spin.y*dt;m.rotation.z+=p.spin.z*dt;
+ if(p.bleed>0){p.bleed-=dt;blood(m.position,2,.7)}}
+// input / hands
+const hands=[],wp=new T.Vector3(),wd=new T.Vector3(),vel=new T.Vector3(),move=new T.Vector3();
+const hm=()=>new T.MeshLambertMaterial({color:0xddb892});
+function mkHand(vr,c){return{vr,c,m:null,pos:new T.Vector3(),last:new T.Vector3(),vel:new T.Vector3(),pl:new T.Vector3(),sel:false,sq:false,pressed:false,held:null,init:false}}
+for(let i=0;i<2;i++){const c=R.xr.getController(i);rig.add(c);const h=mkHand(true,c);h.m=new T.Mesh(new T.SphereGeometry(.06,12,10),hm());c.add(h.m);
+ c.addEventListener('selectstart',()=>h.sel=true);c.addEventListener('selectend',()=>h.sel=false);c.addEventListener('squeezestart',()=>h.sq=true);c.addEventListener('squeezeend',()=>h.sq=false);hands.push(h)}
+const dh=mkHand(false);dh.m=new T.Mesh(new T.SphereGeometry(.1,14,10),hm());S.add(dh.m);
+function setMode(m){monster=m;rig.scale.setScalar(m?1.8:1);vel.set(0,0,0);const c=m?0xc0392b:0xddb892;hands.forEach(h=>h.m.material.color.set(c));dh.m.material.color.set(c);$('mode').textContent=m?'MONSTER':'NORMAL';$('red').style.opacity=m?1:0;
+ if(m)try{const u=new SpeechSynthesisUtterance('Roar');u.pitch=.1;speechSynthesis.speak(u)}catch(e){}}
+function pressBtn(b){if(b.cd>0)return;b.cd=.5;
+ if(b.k==='normal')setMode(false);else if(b.k==='monster')setMode(true);
+ else{if(bots.length>=8)rmBot(bots[0]);const loose=parts.filter(p=>!p.att&&!p.held);for(let i=0;i<loose.length-60;i++){S.remove(loose[i].mesh);parts=parts.filter(q=>q!==loose[i])}
+  cam.getWorldDirection(wd);wd.y=0;wd.normalize();cam.getWorldPosition(wp);const pos=new T.Vector3(wp.x+wd.x*3,0,wp.z+wd.z*3);pos.x=Math.max(-26,Math.min(26,pos.x));pos.z=Math.max(-26,Math.min(26,pos.z));
+  const bt=mkBot(pos,Math.atan2(-wd.x,-wd.z));say(bt,'Hi! Please be nice.')}}
+function handUpdate(h,dt,s){
+ if(!h.init){h.last.copy(h.pos);h.init=true}
+ h.vel.copy(h.pos).sub(h.last).divideScalar(dt);h.last.copy(h.pos);
+ if(h.pressed&&!h.held){let best=null,bd=1e9;for(const p of parts){if((p.held&&p.n!=='torso')||(p.att&&!p.rip&&p.n!=='torso'))continue;const d=p.mesh.position.distanceTo(h.pos)-(p.n==='torso'?.12:0);if(d<(h.vr?.3:.5)*s&&d<bd){bd=d;best=p}}if(best){h.held=best;best.held=h;if(!best.att)best.vel.set(0,0,0)}}
+ if(!h.pressed&&h.held){const p=h.held;h.held=null;p.held=[...hands,dh].find(o=>o.held===p)||null;if(!p.att){p.vel.copy(h.vel).clampLength(0,15);p.spin.set(rnd(-6,6),rnd(-6,6),rnd(-6,6))}}
+ if(h.held){const p=h.held;if(p.att){sock(p,tmp);const d=h.pos.clone().sub(tmp);if(p.n==='torso'){if(!h.vr&&d.length()>.9){tear(p.bot,p);return}p.mesh.position.copy(tmp).addScaledVector(d,.15)}else if(d.length()>.45){detach(p);p.mesh.position.copy(h.pos)}else p.mesh.position.copy(tmp).addScaledVector(d,.8)}else p.mesh.position.copy(h.pos)}
+ if(h.vr)for(const b of btns)if(h.pos.distanceTo(b.p)<.13*s)pressBtn(b)}
+// locomotion
+const solid=(p,r)=>{if(p.y<r)return true;for(const c of cols)if(c.b.distanceToPoint(p)<r)return true;return false};
+function locoVR(dt,s){let n=0;move.set(0,0,0);
+ for(const h of hands){h.c.getWorldPosition(h.pos);if(!h.pl.lengthSq())h.pl.copy(h.c.position);
+  if(solid(h.pos,.07*s)){move.add(tmp.copy(h.pl).sub(h.c.position).multiplyScalar(s));n++}h.pl.copy(h.c.position)}
+ if(n){move.divideScalar(n);rig.position.add(move);vel.copy(move).divideScalar(dt).clampLength(0,14)}else{vel.y-=9*dt;rig.position.addScaledVector(vel,dt);vel.multiplyScalar(.998)}
+ if(rig.position.y<0){rig.position.y=0;if(vel.y<0)vel.y=0}
+ const hy=rig.position.y+cam.position.y*s;if(hy<.3*s)rig.position.y+=.3*s-hy;
+ rig.position.x=Math.max(-28,Math.min(28,rig.position.x));rig.position.z=Math.max(-28,Math.min(28,rig.position.z))}
+const keys={};let yawv=0,pitch=0,vy=0,locked=false,mdown=false,rdown=false;const rc=new T.Raycaster();
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='KeyE')deskPress()});addEventListener('keyup',e=>keys[e.code]=0);
+function blocked(x,z,s){for(const c of cols){const b=c.b;if(x>b.min.x-.3&&x<b.max.x+.3&&z>b.min.z-.3&&z<b.max.z+.3&&rig.position.y<b.max.y-.4)return true}return false}
+function locoDesk(dt,s){const sp=monster?6.5:4.2,f=(keys.KeyW?1:0)-(keys.KeyS?1:0),r=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+ const dx=(-Math.sin(yawv)*f+Math.cos(yawv)*r)*sp*dt,dz=(-Math.cos(yawv)*f-Math.sin(yawv)*r)*sp*dt,p=rig.position;
+ if(!blocked(p.x+dx,p.z,s))p.x+=dx;if(!blocked(p.x,p.z+dz,s))p.z+=dz;p.x=Math.max(-28,Math.min(28,p.x));p.z=Math.max(-28,Math.min(28,p.z));
+ let gh=0;for(const c of cols){const b=c.b;if(p.x>b.min.x-.25&&p.x<b.max.x+.25&&p.z>b.min.z-.25&&p.z<b.max.z+.25&&b.max.y<=p.y+.6)gh=Math.max(gh,b.max.y)}
+ vy-=16*dt;p.y+=vy*dt;let gd=false;if(p.y<=gh){p.y=gh;vy=0;gd=true}if(keys.Space&&gd)vy=monster?7:6;
+ rig.rotation.y=yawv;cam.rotation.x=pitch}
+function deskPress(){if(R.xr.isPresenting)return;rc.setFromCamera({x:0,y:0},cam);const hit=rc.intersectObjects(btns.map(b=>b.m))[0];if(hit&&hit.distance<6*rig.scale.x)pressBtn(btns.find(b=>b.m===hit.object))}
+addEventListener('mousedown',e=>{if($('ov').style.display!=='none')return;if(e.button===2)rdown=true;else{mdown=true;deskPress()}});
+addEventListener('mouseup',e=>{if(e.button===2)rdown=false;else mdown=false});
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('mousemove',e=>{if(locked||rdown){yawv-=e.movementX*.0025;pitch=Math.max(-1.4,Math.min(1.4,pitch-e.movementY*.0025))}});
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===R.domElement});
+$('play').onclick=()=>{$('ov').style.display='none';try{R.domElement.requestPointerLock()}catch(e){}};
+if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok)$('vr').style.display='inline-block'}).catch(()=>{});
+$('vr').onclick=async()=>{try{const ss=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});R.xr.setReferenceSpaceType('local-floor');await R.xr.setSession(ss);$('ov').style.display='none';ss.addEventListener('end',()=>{$('ov').style.display='flex'})}catch(e){$('msg').textContent='Could not start VR: '+e.message}};
+const clock=new T.Clock();
+R.setAnimationLoop(()=>{
+ const dt=Math.min(clock.getDelta(),.05)||.016,vr=R.xr.isPresenting,s=rig.scale.x;rig.updateMatrixWorld(true);
+ if(vr){locoVR(dt,s);rig.updateMatrixWorld(true);hands.forEach(h=>h.c.getWorldPosition(h.pos))}
+ else{locoDesk(dt,s);rig.updateMatrixWorld(true);cam.getWorldPosition(wp);cam.getWorldDirection(wd);dh.pos.copy(wp).addScaledVector(wd,1.3*s);dh.pos.y=Math.max(dh.pos.y,.1);dh.m.position.copy(dh.pos);dh.m.scale.setScalar(s);dh.pressed=mdown}
+ dh.m.visible=!vr;
+ for(const h of vr?hands:[dh]){if(vr)h.pressed=h.sel||h.sq;handUpdate(h,dt,s)}
+ if(vr)for(const b of bots.slice()){const tp=b.parts.find(p=>p.n==='torso');if(b.dead||!tp||!tp.att)continue;if(hands[0].held===tp&&hands[1].held===tp){const d=hands[0].pos.distanceTo(hands[1].pos);if(tp.d0==null)tp.d0=d;if(d>tp.d0+.35*s||d>1.1*s)tear(b,tp)}else tp.d0=null}
+ for(const b of btns){b.cd-=dt;b.m.position.y=b.y-(b.cd>.3?.05:0)}
+ bots.forEach(b=>botAI(b,dt));parts.forEach(p=>partUpdate(p,dt));
+ for(const b of bots)for(const st of b.stumps)st.mesh.position.copy(sock(st,tmp));
+ bloodUpdate(dt);R.render(S,cam)});
+</script></body></html>
